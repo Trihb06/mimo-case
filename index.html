@@ -579,6 +579,44 @@ fieldset.block legend + * { clear: both; }
   body:is([data-page="product"], [data-page="cart"], [data-page="checkout"], [data-page="confirm"], [data-page="done"]) .catnav { display: none; }
 }
 </style>
+  <style>
+/* MIMO CASE 視覺升級層：移除 index.html 裡的引用即可還原 */
+:root{--bg:#fffaf5;--surface:#fff;--tile:#fdf1ea;--ink:#33222a;--muted:#75636a;--line:#f3e2dc;--accent:#c93664;--accent-dark:#a82a52;--accent-soft:#fff0f2;--peach:#ffc9a8;--r:24px;--r-s:14px}
+html{scroll-behavior:smooth}
+.btn{border-radius:999px;transition:transform .2s,box-shadow .2s,background-color .2s}
+.btn:active{transform:scale(.96)}
+.btn-primary:hover{box-shadow:0 10px 24px -10px var(--accent)}
+.hero{background:radial-gradient(circle at 85% 15%,#ffdcc4,transparent 55%),#fde7ea;border-radius:36px}
+.hero h1{font-size:clamp(28px,4.4vw,56px);letter-spacing:-.03em}
+.hero-text{padding-block:56px}
+.block,.shelf,.banners{margin-block:40px}
+.card{border-radius:var(--r);overflow:hidden;transition:transform .35s,box-shadow .35s}
+.card-img img,.banner img,.hero-photo img{transition:transform .8s cubic-bezier(.2,.7,.2,1)}
+@media (hover:hover){
+ .card:hover{transform:translateY(-6px);box-shadow:0 24px 40px -28px #a8566c}
+ .card:hover .card-img img,.banner:hover img,.hero-photo:hover img{transform:scale(1.05)}
+}
+.pdp{gap:clamp(20px,4vw,56px)}
+@media (min-width:861px){.pdp{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}}
+.gallery-main{border-radius:32px}
+.pdp-info h1{letter-spacing:-.02em;line-height:1.35}
+.opt-chip,.opt-color{border-radius:999px}
+.rv{opacity:0;transform:translateY(18px)}
+.rv.in{opacity:1;transform:none;transition:opacity .6s,transform .6s}
+.view:not([hidden]),#view-home:not([hidden]){animation:mm-in .35s ease}
+@keyframes mm-in{from{opacity:0}}
+.fly{position:fixed;z-index:999;width:56px;height:56px;border-radius:50%;object-fit:cover;pointer-events:none;box-shadow:0 8px 20px #0003}
+/* 產品多角度檢視器 */
+.viewer{position:relative;width:100%;height:100%;touch-action:pan-y;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:#fff}
+.viewer:active{cursor:grabbing}
+.viewer img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;transition:opacity .18s;pointer-events:none}
+.viewer img.on{opacity:1}
+.v-hint,.v-count{position:absolute;left:50%;translate:-50% 0;white-space:nowrap;background:#fffd;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700}
+.v-hint{top:14px;transition:opacity .4s}
+.used .v-hint{opacity:0}
+.v-count{bottom:14px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}.rv{opacity:1;transform:none}}
+</style>
 </head>
 <body>
   <a class="skip" href="#main">跳到主要內容</a>
@@ -2348,6 +2386,115 @@ window.Core = (function () {
     setAngle(angle, false);
   }
   renderStatus();
+})();
+</script>
+<script>
+/* MIMO CASE：多角度檢視器、捲動顯示、加入購物車動畫 */
+(() => {
+  'use strict';
+  /* 依旋轉順序填入圖片路徑；6、24、36 張皆可。空陣列 = 維持原本商品圖。
+     例：frames: Array.from({ length: 6 }, (_, i) => `assets/bear/${i + 1}.webp`) */
+  const SPIN = window.MIMO_SPIN || {
+    bear: { colorId: 'caramel', frames: [] }
+  };
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function mountViewer() {
+    const box = document.getElementById('pdp-main');
+    const cfg = SPIN[(location.hash.match(/^#\/product\/([\w-]+)/) || [])[1]];
+    if (!box || !cfg || cfg.frames.length < 2 || box.querySelector('.viewer')) return;
+    const color = document.querySelector('.thumb-btn.is-on');
+    if (color && color.dataset.color !== cfg.colorId) return;
+
+    const n = cfg.frames.length;
+    const original = box.innerHTML;
+    const el = document.createElement('div');
+    el.className = 'viewer';
+    el.tabIndex = 0;
+    el.setAttribute('role', 'slider');
+    el.setAttribute('aria-label', '商品視角');
+    el.setAttribute('aria-valuemin', 1);
+    el.setAttribute('aria-valuemax', n);
+    const imgs = cfg.frames.map((src, i) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.draggable = false;
+      img.alt = `商品視角 ${i + 1}`;
+      img.onerror = () => { if (el.isConnected) box.innerHTML = original; cfg.frames = []; };
+      img.src = src;
+      el.appendChild(img);
+      return img;
+    });
+    el.insertAdjacentHTML('beforeend', '<span class="v-hint">⟷ 左右滑動旋轉 Swipe to Rotate</span><span class="v-count"></span>');
+    const count = el.querySelector('.v-count');
+    let at = 0, startX = null;
+    const show = (i) => {
+      imgs[at].classList.remove('on');
+      at = ((i % n) + n) % n;
+      imgs[at].classList.add('on');
+      count.textContent = `視角 ${at + 1} / ${n}`;
+      el.setAttribute('aria-valuenow', at + 1);
+    };
+    const step = () => Math.max(8, el.clientWidth / (n * 1.3));
+    el.addEventListener('pointerdown', (e) => { startX = e.clientX; el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointermove', (e) => {
+      if (startX === null) return;
+      const moved = Math.trunc((e.clientX - startX) / step());
+      if (!moved) return;
+      show(at - moved);
+      startX += moved * step();
+      el.classList.add('used');
+    });
+    ['pointerup', 'pointercancel'].forEach((t) => el.addEventListener(t, () => { startX = null; }));
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      show(at + (e.key === 'ArrowRight' ? 1 : -1));
+      el.classList.add('used');
+    });
+    box.replaceChildren(el);
+    show(0);
+  }
+
+  /* 只在切換頁面時做顯示動畫，避免購物車重繪時閃爍 */
+  const io = !still && 'IntersectionObserver' in window
+    ? new IntersectionObserver((list) => list.forEach((x) => {
+        if (x.isIntersecting) { x.target.classList.add('in'); io.unobserve(x.target); }
+      }), { rootMargin: '0px 0px -30px' })
+    : null;
+  function reveal() {
+    if (!io) return;
+    document.querySelectorAll('.card:not(.rv), .banner:not(.rv), .perks:not(.rv), .spin-teaser:not(.rv)')
+      .forEach((el) => { el.classList.add('rv'); io.observe(el); });
+  }
+
+  let from = null;
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-action="add"]');
+    if (!b) return;
+    const img = document.querySelector('.modal:not([hidden]) #quick-img img, .thumb-btn.is-on img');
+    from = img && { rect: b.getBoundingClientRect(), src: img.src };
+  }, true);
+  function fly() {
+    const toast = document.getElementById('toast');
+    const cart = [...document.querySelectorAll('a[href="#/cart"]')].find((a) => !toast.contains(a) && a.getClientRects().length);
+    if (!from || !cart || still || !toast.textContent.includes('已加入購物車')) return;
+    const img = new Image();
+    img.className = 'fly';
+    img.src = from.src;
+    img.style.left = `${from.rect.left + from.rect.width / 2 - 28}px`;
+    img.style.top = `${from.rect.top - 28}px`;
+    document.body.appendChild(img);
+    const a = img.getBoundingClientRect(), b = cart.getBoundingClientRect();
+    img.animate([{ transform: 'none' }, { transform: `translate(${b.left + b.width / 2 - a.left - 28}px, ${b.top + b.height / 2 - a.top - 28}px) scale(.3)`, opacity: .4 }],
+      { duration: 700, easing: 'cubic-bezier(.4,0,.2,1)' }).onfinish = () => img.remove();
+    from = null;
+  }
+
+  const update = () => { mountViewer(); reveal(); };
+  new MutationObserver(update).observe(document.getElementById('main'), { childList: true, subtree: true });
+  new MutationObserver(fly).observe(document.getElementById('toast'), { childList: true, subtree: true });
+  update();
 })();
 </script>
 </body>
